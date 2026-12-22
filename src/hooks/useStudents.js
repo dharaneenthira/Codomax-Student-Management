@@ -1,126 +1,122 @@
-import { useEffect, useState } from 'react';
-import { SAMPLE_STUDENTS } from '../data/sampleStudents';
+import { useCallback, useEffect, useState } from 'react';
 
-const STORAGE_KEY = 'codomax_student_management_v1';
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-function isValidStudentRecord(item) {
-  return (
-    item &&
-    typeof item === 'object' &&
-    typeof item.id === 'string' &&
-    typeof item.studentId === 'string' &&
-    typeof item.fullName === 'string' &&
-    typeof item.email === 'string' &&
-    typeof item.department === 'string' &&
-    typeof item.year === 'string'
-  );
+function toFrontendStudent(row) {
+  return {
+    id: row.id,
+    studentId: row.student_id || '',
+    fullName: row.full_name || '',
+    email: row.email || '',
+    phone: row.phone || '',
+    gender: row.gender || '',
+    department: row.department || '',
+    year: row.year_of_study || '',
+    dob: row.date_of_birth ? String(row.date_of_birth).slice(0, 10) : '',
+    address: row.address || '',
+    isSample: false,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function toApiPayload(studentData) {
+  return {
+    student_id: studentData.studentId,
+    full_name: studentData.fullName,
+    email: studentData.email,
+    phone: studentData.phone || null,
+    gender: studentData.gender || null,
+    department: studentData.department || null,
+    year_of_study: studentData.year || null,
+    date_of_birth: studentData.dob || null,
+    address: studentData.address || null,
+  };
+}
+
+async function requestJson(url, options = {}) {
+  const response = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.message || `Request failed with status ${response.status}`);
+  }
+  return payload;
 }
 
 /**
- * Safely reads initial student records from LocalStorage.
- * - First visit (`null` in storage): seeds clearly labeled sample records.
- * - Valid JSON array: filters to well-formed records.
- * - Corrupted or unexpected data: logs warning and safely falls back to [].
- */
-function loadInitialStudents() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) {
-      return SAMPLE_STUDENTS;
-    }
-
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      console.warn('Invalid student data format in LocalStorage. Resetting to empty list.');
-      return [];
-    }
-
-    return parsed.filter(isValidStudentRecord);
-  } catch (error) {
-    console.warn('Failed to parse student records from LocalStorage:', error);
-    return [];
-  }
-}
-
-function generateId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `stu-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-/**
- * Custom React hook encapsulating student state and LocalStorage synchronization.
+ * Custom React hook managing student records via the Express + MySQL REST API.
  */
 export function useStudents() {
-  const [students, setStudents] = useState(loadInitialStudents);
+  const [students, setStudents] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+
+  const fetchStudents = useCallback(async (searchQuery = '') => {
+    setIsLoading(true);
+    setApiError('');
+    try {
+      const trimmed = searchQuery.trim();
+      const endpoint = trimmed
+        ? `${API_BASE_URL}/students/search?query=${encodeURIComponent(trimmed)}`
+        : `${API_BASE_URL}/students`;
+      const result = await requestJson(endpoint);
+      const rows = Array.isArray(result.data) ? result.data : [];
+      setStudents(rows.map(toFrontendStudent));
+    } catch (error) {
+      setApiError(error.message || 'Failed to load students from server.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(students));
-    } catch (error) {
-      console.error('Failed to persist student records to LocalStorage:', error);
-    }
-  }, [students]);
+    fetchStudents();
+  }, [fetchStudents]);
 
-  const addStudent = (studentData) => {
-    const now = new Date().toISOString();
-    const newStudent = {
-      id: generateId(),
-      ...studentData,
-      isSample: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    setStudents((prev) => [newStudent, ...prev]);
-    return newStudent;
-  };
-
-  const updateStudent = (recordId, updatedData) => {
-    const now = new Date().toISOString();
-    let updatedRecord = null;
-
-    setStudents((prev) =>
-      prev.map((student) => {
-        if (student.id !== recordId) return student;
-        updatedRecord = {
-          ...student,
-          ...updatedData,
-          isSample: false,
-          updatedAt: now,
-        };
-        return updatedRecord;
-      })
-    );
-
-    return updatedRecord;
-  };
-
-  const deleteStudent = (recordId) => {
-    setStudents((prev) => prev.filter((student) => student.id !== recordId));
-  };
-
-  const clearSampleStudents = () => {
-    setStudents((prev) => prev.filter((student) => !student.isSample));
-  };
-
-  const loadSampleStudents = () => {
-    setStudents((prev) => {
-      const existingIds = new Set(prev.map((s) => s.studentId.trim().toLowerCase()));
-      const additions = SAMPLE_STUDENTS.filter(
-        (sample) => !existingIds.has(sample.studentId.trim().toLowerCase())
-      );
-      return [...prev, ...additions];
+  const addStudent = async (studentData) => {
+    const result = await requestJson(`${API_BASE_URL}/students`, {
+      method: 'POST',
+      body: JSON.stringify(toApiPayload(studentData)),
     });
+    const created = toFrontendStudent(result.data);
+    setStudents((prev) => [created, ...prev]);
+    return created;
+  };
+
+  const updateStudent = async (recordId, updatedData) => {
+    const result = await requestJson(`${API_BASE_URL}/students/${recordId}`, {
+      method: 'PUT',
+      body: JSON.stringify(toApiPayload(updatedData)),
+    });
+    const updated = toFrontendStudent(result.data);
+    setStudents((prev) =>
+      prev.map((student) => (student.id === recordId ? updated : student))
+    );
+    return updated;
+  };
+
+  const deleteStudent = async (recordId) => {
+    await requestJson(`${API_BASE_URL}/students/${recordId}`, {
+      method: 'DELETE',
+    });
+    setStudents((prev) => prev.filter((student) => student.id !== recordId));
   };
 
   return {
     students,
+    isLoading,
+    apiError,
+    fetchStudents,
     addStudent,
     updateStudent,
     deleteStudent,
-    clearSampleStudents,
-    loadSampleStudents,
   };
 }

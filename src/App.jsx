@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import './App.css';
 import Sidebar from './components/Sidebar';
 import Navbar from './components/Navbar';
@@ -13,11 +13,12 @@ import { useStudents } from './hooks/useStudents';
 export default function App() {
   const {
     students,
+    isLoading,
+    apiError,
+    fetchStudents,
     addStudent,
     updateStudent,
     deleteStudent,
-    clearSampleStudents,
-    loadSampleStudents,
   } = useStudents();
 
   const [activeView, setActiveView] = useState('dashboard');
@@ -59,17 +60,16 @@ export default function App() {
   );
   const sampleCount = students.length - officialCount;
 
+  // Trigger backend search when searchQuery changes
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      fetchStudents(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, fetchStudents]);
+
   const filteredStudents = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
     return students.filter((student) => {
-      const matchesQuery =
-        !query ||
-        student.studentId.toLowerCase().includes(query) ||
-        student.fullName.toLowerCase().includes(query) ||
-        student.email.toLowerCase().includes(query) ||
-        student.department.toLowerCase().includes(query);
-
       const matchesDepartment =
         departmentFilter === 'ALL' || student.department === departmentFilter;
 
@@ -80,9 +80,9 @@ export default function App() {
         (recordFilter === 'OFFICIAL' && !student.isSample) ||
         (recordFilter === 'SAMPLE' && student.isSample);
 
-      return matchesQuery && matchesDepartment && matchesYear && matchesRecordType;
+      return matchesDepartment && matchesYear && matchesRecordType;
     });
-  }, [students, searchQuery, departmentFilter, yearFilter, recordFilter]);
+  }, [students, departmentFilter, yearFilter, recordFilter]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -116,23 +116,27 @@ export default function App() {
     setActiveView('students');
   };
 
-  const handleFormSubmit = (payload) => {
-    if (editingStudent) {
-      updateStudent(editingStudent.id, payload);
-      showToast(
-        'success',
-        'Student Updated',
-        `${payload.fullName} (${payload.studentId}) has been updated successfully.`
-      );
-      setEditingStudent(null);
-      setActiveView('students');
-    } else {
-      addStudent(payload);
-      showToast(
-        'success',
-        'Student Registered',
-        `${payload.fullName} (${payload.studentId}) has been added to the directory.`
-      );
+  const handleFormSubmit = async (payload) => {
+    try {
+      if (editingStudent) {
+        await updateStudent(editingStudent.id, payload);
+        showToast(
+          'success',
+          'Student Updated',
+          `${payload.fullName} (${payload.studentId}) has been updated successfully.`
+        );
+        setEditingStudent(null);
+        setActiveView('students');
+      } else {
+        await addStudent(payload);
+        showToast(
+          'success',
+          'Student Registered',
+          `${payload.fullName} (${payload.studentId}) has been added to the directory.`
+        );
+      }
+    } catch (error) {
+      showToast('error', 'API Error', error.message || 'Unable to save student record.');
     }
   };
 
@@ -152,40 +156,36 @@ export default function App() {
     });
   };
 
-  const handleConfirmAction = () => {
+  const handleConfirmAction = async () => {
     if (confirmState.type === 'DELETE_STUDENT' && confirmState.student) {
       const target = confirmState.student;
-      deleteStudent(target.id);
-      if (editingStudent?.id === target.id) {
-        setEditingStudent(null);
-        setActiveView('students');
+      try {
+        await deleteStudent(target.id);
+        if (editingStudent?.id === target.id) {
+          setEditingStudent(null);
+          setActiveView('students');
+        }
+        if (viewingStudent?.id === target.id) {
+          setViewingStudent(null);
+        }
+        showToast(
+          'success',
+          'Student Deleted',
+          `${target.fullName} (${target.studentId}) was removed from records.`
+        );
+      } catch (error) {
+        showToast('error', 'Delete Failed', error.message || 'Unable to delete student.');
       }
-      if (viewingStudent?.id === target.id) {
-        setViewingStudent(null);
-      }
-      showToast(
-        'success',
-        'Student Deleted',
-        `${target.fullName} (${target.studentId}) was removed from records.`
-      );
-    } else if (confirmState.type === 'CLEAR_SAMPLES') {
-      clearSampleStudents();
-      showToast(
-        'info',
-        'Sample Data Cleared',
-        'All sample test records have been removed. Your official records remain intact.'
-      );
     }
 
     setConfirmState({ isOpen: false, type: null, student: null });
   };
 
   const handleLoadSamples = () => {
-    loadSampleStudents();
     showToast(
       'info',
-      'Sample Data Loaded',
-      'Sample test records (clearly labeled "Sample") are now loaded.'
+      'Backend Connected',
+      'Student records are managed by the Express + MySQL API.'
     );
   };
 
@@ -210,6 +210,31 @@ export default function App() {
         />
 
         <main className="main-content">
+          {apiError && (
+            <div className="info-banner" role="alert" style={{ marginBottom: '16px' }}>
+              <div className="info-banner-text">
+                <span>
+                  <strong>API Connection Notice:</strong> {apiError}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost-sm"
+                onClick={() => fetchStudents(searchQuery)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {isLoading && students.length === 0 && (
+            <div className="info-banner" role="status" style={{ marginBottom: '16px' }}>
+              <div className="info-banner-text">
+                <span>Loading student records from backend API...</span>
+              </div>
+            </div>
+          )}
+
           {activeView === 'dashboard' && (
             <Dashboard
               students={students}
