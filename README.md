@@ -161,4 +161,51 @@ Codomax-Student-Management/
 - Bulk CSV student import with duplicate-ID conflict resolution.
 - Dark / Light theme switcher persisted in `localStorage`.
 - Sorting by column headers and client-side pagination for large cohorts.
-- Optional REST API or Supabase / Firebase backend integration.
+- Role-based authentication (JWT) for admin staff.
+
+---
+
+## Full-Stack Backend & Deployment (Module 3 & 4)
+
+The React frontend is integrated with the **Node.js + Express.js + MySQL** REST API located in `student-management-api/` via `src/services/studentApi.js` (`http://localhost:5000/api`).
+
+### 1. Database Setup (MySQL)
+1. Start your local MySQL Server (`3306`).
+2. Run `student-management-api/sql/schema.sql` in MySQL Workbench or CLI to create the `student_management` database and `students` table.
+
+### 2. Backend Setup (`student-management-api`)
+```bash
+cd student-management-api
+npm install
+```
+Configure `student-management-api/.env` (never commit `.env`):
+```env
+PORT=5000
+CLIENT_ORIGIN=http://localhost:5173
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=your_mysql_password
+DB_NAME=student_management
+```
+Start the backend:
+```bash
+npm start
+```
+
+### 3. API Endpoints
+- `GET /api/health` — Server & MySQL connectivity check
+- `GET /api/students` — Retrieve all students
+- `GET /api/students/search?query=value` — Search by ID, name, email, or department
+- `GET /api/students/:id` — Retrieve a single student
+- `POST /api/students` — Register a new student
+- `PUT /api/students/:id` — Update a student
+- `DELETE /api/students/:id` — Delete a student
+
+### 4. Postman Testing
+Import `student-management-api/postman/student-api-collection.json` into Postman with `baseUrl` set to `http://localhost:5000`.
+
+### 5. Deployment Guide
+- **MySQL Database:** Provision a managed MySQL instance (e.g., Railway, PlanetScale/Aiven, or AWS RDS), run `student-management-api/sql/schema.sql`, and enable TLS (`DB_SSL=true`).
+- **Node.js Backend:** Deploy `student-management-api/` to Render, Railway, or a VPS. Set `PORT`, `CLIENT_ORIGIN` (your deployed frontend URL), `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL=true` in the host's environment variables.
+- **React Frontend:** Deploy the root Vite app to Vercel or Netlify. Set `VITE_API_URL=https://your-backend-domain.com/api` in the frontend host's environment variables and run `npm run build` (output: `dist/`).

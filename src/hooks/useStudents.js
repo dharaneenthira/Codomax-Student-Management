@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import * as studentApi from '../services/studentApi';
 
 function toFrontendStudent(row) {
   return {
@@ -35,24 +33,8 @@ function toApiPayload(studentData) {
   };
 }
 
-async function requestJson(url, options = {}) {
-  const response = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-    ...options,
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload.message || `Request failed with status ${response.status}`);
-  }
-  return payload;
-}
-
 /**
- * Custom React hook managing student records via the Express + MySQL REST API.
+ * Custom React hook managing student records via the centralized studentApi service.
  */
 export function useStudents() {
   const [students, setStudents] = useState([]);
@@ -64,10 +46,9 @@ export function useStudents() {
     setApiError('');
     try {
       const trimmed = searchQuery.trim();
-      const endpoint = trimmed
-        ? `${API_BASE_URL}/students/search?query=${encodeURIComponent(trimmed)}`
-        : `${API_BASE_URL}/students`;
-      const result = await requestJson(endpoint);
+      const result = trimmed
+        ? await studentApi.searchStudents(trimmed)
+        : await studentApi.getStudents();
       const rows = Array.isArray(result.data) ? result.data : [];
       setStudents(rows.map(toFrontendStudent));
     } catch (error) {
@@ -78,24 +59,37 @@ export function useStudents() {
   }, []);
 
   useEffect(() => {
-    fetchStudents();
-  }, [fetchStudents]);
+    let active = true;
+    studentApi
+      .getStudents()
+      .then((result) => {
+        if (!active) return;
+        const rows = Array.isArray(result.data) ? result.data : [];
+        setStudents(rows.map(toFrontendStudent));
+        setApiError('');
+      })
+      .catch((error) => {
+        if (!active) return;
+        setApiError(error.message || 'Failed to load students from server.');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const addStudent = async (studentData) => {
-    const result = await requestJson(`${API_BASE_URL}/students`, {
-      method: 'POST',
-      body: JSON.stringify(toApiPayload(studentData)),
-    });
+    const result = await studentApi.createStudent(toApiPayload(studentData));
     const created = toFrontendStudent(result.data);
     setStudents((prev) => [created, ...prev]);
     return created;
   };
 
   const updateStudent = async (recordId, updatedData) => {
-    const result = await requestJson(`${API_BASE_URL}/students/${recordId}`, {
-      method: 'PUT',
-      body: JSON.stringify(toApiPayload(updatedData)),
-    });
+    const result = await studentApi.updateStudent(recordId, toApiPayload(updatedData));
     const updated = toFrontendStudent(result.data);
     setStudents((prev) =>
       prev.map((student) => (student.id === recordId ? updated : student))
@@ -104,9 +98,7 @@ export function useStudents() {
   };
 
   const deleteStudent = async (recordId) => {
-    await requestJson(`${API_BASE_URL}/students/${recordId}`, {
-      method: 'DELETE',
-    });
+    await studentApi.deleteStudent(recordId);
     setStudents((prev) => prev.filter((student) => student.id !== recordId));
   };
 

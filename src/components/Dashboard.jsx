@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import StatCard from './StatCard';
-import { DEPARTMENTS } from '../utils/validation';
+import { DEPARTMENTS, YEARS_OF_STUDY } from '../utils/validation';
 
 function getInitials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -41,6 +41,12 @@ export default function Dashboard({
   });
 
   const activeDepartmentCount = departmentCounts.filter((d) => d.count > 0).length;
+
+  const yearCounts = YEARS_OF_STUDY.map((year) => {
+    const count = students.filter((s) => s.year === year).length;
+    const percentage = totalStudents > 0 ? Math.round((count / totalStudents) * 100) : 0;
+    return { year, count, percentage };
+  });
 
   const recentStudents = [...students]
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
@@ -275,6 +281,46 @@ export default function Dashboard({
           )}
         </section>
       </div>
+
+      {/* Year-wise Student Count */}
+      <section className="panel-card" aria-labelledby="year-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="year-heading" className="panel-title">
+              Students by Year of Study
+            </h3>
+            <p className="panel-subtitle">
+              Distribution across academic years from MySQL records
+            </p>
+          </div>
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={onNavigateDirectory}
+          >
+            View Directory
+          </button>
+        </div>
+
+        <div className="department-list">
+          {yearCounts.map(({ year, count, percentage }) => (
+            <div key={year} className="department-row">
+              <div className="department-row-top">
+                <span className="department-name">{year}</span>
+                <span className="department-count">
+                  <strong>{count}</strong> {count === 1 ? 'student' : 'students'} ({percentage}%)
+                </span>
+              </div>
+              <div className="progress-track" aria-hidden="true">
+                <div
+                  className="progress-fill"
+                  style={{ width: `${percentage}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
